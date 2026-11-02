@@ -2,7 +2,8 @@
 
 For each review, computes:
 - DL pooled effect + 95% CI
-- 95% Prediction interval: theta +/- t_{k-2} * sqrt(tau2 + SE2)
+- 95% Prediction interval: theta +/- t_{k-1} * sqrt(tau2 + SE2) (Cochrane Handbook v6.5;
+  pi_df_offset=2 gives the t_{k-2} interval used for the originally published numbers)
 - Discordance: CI excludes null but PI does not
 
 Usage: python -m src.pipeline
@@ -24,8 +25,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PROJECTS_ROOT = PROJECT_ROOT.parent
 
 
-def compute_prediction_interval(yi, sei, conf_level=0.95):
-    """Compute DL pooled effect, CI, and prediction interval."""
+def compute_prediction_interval(yi, sei, conf_level=0.95, pi_df_offset=1):
+    """Compute DL pooled effect, CI, and prediction interval.
+
+    The PI critical value is t with k - pi_df_offset degrees of freedom: 1 (default) is the
+    Cochrane Handbook v6.5 interval; 2 reproduces the t_{k-2} interval of the first release.
+    """
     k = len(yi)
     if k < 3:
         return None
@@ -49,10 +54,11 @@ def compute_prediction_interval(yi, sei, conf_level=0.95):
     ci_hi = theta + z_crit * se_theta
 
     # 95% Prediction Interval
-    # PI = theta +/- t_{k-2, alpha/2} * sqrt(tau2 + se_theta^2)
+    # PI = theta +/- t_{k-pi_df_offset, alpha/2} * sqrt(tau2 + se_theta^2)
     # Accounts for both between-study variance AND estimation uncertainty
-    if k > 2:
-        t_crit = stats.t.ppf(1 - alpha / 2, k - 2)
+    pi_df = k - pi_df_offset
+    if pi_df >= 1:
+        t_crit = stats.t.ppf(1 - alpha / 2, pi_df)
         pi_se = math.sqrt(tau2 + se_theta ** 2)
         pi_lo = theta - t_crit * pi_se
         pi_hi = theta + t_crit * pi_se
@@ -120,7 +126,7 @@ def resolve_paths(project_root=None, projects_root=None, pairwise_dir=None, outp
     }
 
 
-def run_pipeline(pairwise_dir=None, output_dir=None, project_root=None, projects_root=None):
+def run_pipeline(pairwise_dir=None, output_dir=None, project_root=None, projects_root=None, pi_df_offset=1):
     paths = resolve_paths(
         project_root=project_root,
         projects_root=projects_root,
@@ -148,7 +154,7 @@ def run_pipeline(pairwise_dir=None, output_dir=None, project_root=None, projects
     t0 = time.time()
 
     for review in reviews:
-        r = compute_prediction_interval(review.yi, review.sei)
+        r = compute_prediction_interval(review.yi, review.sei, pi_df_offset=pi_df_offset)
         if r is None:
             continue
 
