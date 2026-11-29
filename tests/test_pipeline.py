@@ -170,6 +170,33 @@ class TestPIProperties:
                 assert r['ci_lo'] <= r['theta'] <= r['ci_hi']
 
 
+class TestHandbookPredictionInterval:
+    """Cochrane Handbook v6.5: 95% PI = mu +/- t_(k-1, 0.975) * sqrt(tau2 + SE(mu)^2)."""
+    yi = np.array([-0.9, -0.4, -0.1, 0.2, -0.6])
+    sei = np.array([0.2, 0.25, 0.3, 0.2, 0.35])
+
+    def test_pi_uses_t_k_minus_1_by_default(self):
+        from scipy import stats
+        r = compute_prediction_interval(self.yi, self.sei)
+        half = stats.t.ppf(0.975, len(self.yi) - 1) * math.sqrt(r['tau2'] + r['se'] ** 2)
+        assert abs(r['pi_lo'] - (r['theta'] - half)) < 1e-12
+        assert abs(r['pi_hi'] - (r['theta'] + half)) < 1e-12
+
+    def test_tau2_zero_pi_strictly_wider_than_ci(self):
+        # a PI identical to the z-based CI when tau2 = 0 is the tell-tale of a z quantile
+        from scipy import stats
+        yi = np.array([-0.5, -0.5, -0.5, -0.5]); sei = np.array([0.1, 0.2, 0.1, 0.2])
+        r = compute_prediction_interval(yi, sei)
+        assert r['tau2'] == 0
+        assert abs(r['pi_ci_ratio'] - stats.t.ppf(0.975, 3) / stats.norm.ppf(0.975)) < 1e-12
+
+    def test_k_minus_2_option_reproduces_published_numbers(self):
+        from scipy import stats
+        r = compute_prediction_interval(self.yi, self.sei, pi_df_offset=2)
+        half = stats.t.ppf(0.975, len(self.yi) - 2) * math.sqrt(r['tau2'] + r['se'] ** 2)
+        assert abs(r['pi_hi'] - (r['theta'] + half)) < 1e-12
+
+
 def test_run_pipeline_uses_repo_relative_sibling_projects(tmp_path, monkeypatch):
     projects_root = tmp_path / 'projects'
     project_root = projects_root / 'PredictionGap'
